@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Glide microphone</title>
+<style>body{font:17px/1.5 "Segoe UI",sans-serif;margin:28px;color:#1c211d;background:#f4f5f1}b{display:block;font-size:21px;margin-bottom:6px}</style></head>
+<body><b>Let Glide hear you</b><span id="s">Choose <strong>Allow</strong> when Chrome asks for the microphone. This window then hides by itself.</span>
+<script>
+const QUIET = 800, STABLE = 1300, STUCK = 3500, DEAF = 5000, t = new URLSearchParams(location.search).get("t");
+const tell = (k, v) => fetch("/e?t=" + t, { method: "POST", body: JSON.stringify({ k, v }) }).catch(() => {});
+let line = Promise.resolve();  // words must arrive in the order they were heard
+const post = (k, v) => k === "level" ? tell(k, v) : (line = line.then(() => tell(k, v)));
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let ctx = null, loudFrom = 0, on = false, langs = [], ears = [], stream = null, meter = 0, fails = 0, changed = 0, loudAt = 0, floor = 0.01, pending = false, final = false;
+
+function hear(lang, first) {
+  const ear = { lang, words: [], sent: 0, rec: null, track: null, voiced: 0, rest() { return this.words.slice(this.sent).join(" "); } };
+  const begin = () => {
+    if (!on || !stream || !ears.includes(ear)) return;
+    const r = ear.rec = new SR(); let last = "";
+    ear.words = []; ear.sent = 0; ear.voiced = 0;
+    r.lang = lang; r.continuous = true; r.interimResults = true;
+    r.onresult = e => {
+      if (r !== ear.rec) return;
+      fails = 0; ear.voiced = 0;
+      ear.words = [...e.results].map(x => x[0].transcript + (x.isFinal ? " " : "")).join("").split(/\s+/).filter(Boolean);
+      const rest = ear.rest();
+      if (!rest || rest === last) return;
+      last = rest;
+      post(first ? "partial" : "partial-other", rest);
+      changed = performance.now(); pending = true;
+      ear.final = e.results[e.results.length - 1].isFinal;
+      final = ears.every(x => !x.rest() || x.final);
+    };
+    r.onerror = e => {
+      if (e.error === "not-allowed" || e.error === "service-not-allowed" || (e.error === "network" && ++fails > 2)) { post("error", e.error); stop(); }
+    };
+    r.onend = () => { if (r !== ear.rec) return; if (ear.rest()) flush(); if (on) setTimeout(begin, 60); };
+    if (ear.track) ear.track.stop();  // each session gets its own copy of the microphone; old copies are let go
+    ear.track = stream.getAudioTracks()[0].clone();
+    try { r.start(ear.track); } catch (err) { try { r.start(); } catch (again) { ear.rec = null; setTimeout(begin, 500); } }
+  };
+  ear.begin = begin;
+  ear.restart = () => {  // Google sometimes stops answering without saying so: start a new session
+    const rest = ear.rest();
+    if (rest) { ear.sent = ear.words.length; post("text", { [ear.lang]: rest }); }
+    const r = ear.rec; ear.rec = null;
+    if (r) { r.onresult = r.onerror = r.onend = null; try { r.abort(); } catch (err) {} }
+    begin();
+  };
+  return ear;
+}
+
+function flush() {
+  pending = false;
+  const heard = {};
+  for (const e of ears) { const rest = e.rest(); e.sent = e.words.length; if (rest) heard[e.lang] = rest; }
+  if (Object.keys(heard).length) post("text", heard);
+}
+
+function listen() {
+  silence();
+  ears = langs.map((l, i) => hear(l, i === 0));
+  ears.forEach(e => e.begin());
+}
+
+function silence() { const old = ears; ears = []; for (const e of old) { const r = e.rec; e.rec = null; if (r) r.abort(); if (e.track) e.track.stop(); e.track = null; } }
+
+function stop() {
+  on = false; pending = false; clearInterval(meter);
+  silence(); overhear(false);
+  for (const s of [stream, raw]) if (s) s.getTracks().forEach(x => x.stop());
+  stream = raw = null;
+  if (ctx) { ctx.close(); ctx = null; }
+}
+
+async function start() {
+  on = true;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: true } }); }
+  catch (e) { post("error", e.name === "NotAllowedError" ? "not-allowed" : "no-microphone"); on = false; return; }
+  document.getElementById("s").textContent = "Listening. You can leave this window alone.";
+  post("ready", "");
+  if (ctx) ctx.close();
+  ctx = new AudioContext();
+  const a = ctx.createAnalyser(), d = new Float32Array(a.fftSize);
+  ctx.createMediaStreamSource(stream).connect(a);
+  let tick = 0;
+  meter = setInterval(() => { if (!stream) return; a.getFloatTimeDomainData(d);
+    const rms = Math.sqrt(d.reduce((s, x) => s + x * x, 0) / d.length), now = performance.now();
+    floor = rms < floor ? rms : floor + (rms - floor) * 0.01;  // the room's own noise, slowly followed
+    if (rms > Math.max(0.006, floor * 3)) {
+      if (now - loudAt > QUIET) { loudFrom = now; for (const e of ears) e.voiced = 0; }  // a new stretch of sound
+      loudAt = now;
+      // Sound went on for a while and Google wrote nothing: its session may have stopped answering. Never in the
+      // first moments of a stretch (that may be the start of a request) and never with words waiting to be sent.
+      if (now - loudFrom > 1500 && !pending) for (const e of ears) if (e.rec && (e.voiced += 80) > DEAF) e.restart();
+    }
+    if (++tick % 2 === 0) post("level", Math.min(1, rms * 8));
+    const voiced = rms > Math.max(bar, floor * 4, echo * 2), big = rms > Math.max(0.05, echo * 3);
+    if (player && player.buffer && !held) {
+      if (!voiced) { past.push(rms); echo = Math.max(past.shift(), echo * 0.997); }
+      loud = voiced && now - began > 1500 ? loud + 1 : 0;
+      if (loud >= 2 || (loud && big)) { held = now; spoke = 0; loud = 0; peak = rms; strong = big; out.suspend(); post("barge", "hold"); }
+    } else if (held) {
+      if (now - held < 240) { peak = Math.max(peak, rms); strong = strong || big; }
+      if (voiced && now - held > 120) spoke++;
+      if (now - held > 1500 && now - loudAt > 900 && !pending) {
+        const words = changed >= held - 300;
+        held = 0;
+        if (!words && (spoke || strong)) { hush(); post("barge", "stop"); }  // went on in the quiet, or far louder than we leak
+        else { if (!words) echo = Math.max(echo, peak); if (out) out.resume(); post("barge", "on"); }
+      }
+    }
+    if (!pending) return;
+    const still = now - changed;
+    if ((final && still > 200) || (now - loudAt > QUIET && still > STABLE) || still > STUCK) flush();
+  }, 80);
+  listen();
+}
+
+let raw = null, over = [], held = 0, loud = 0, spoke = 0, peak = 0, strong = false, echo = 0, began = 0, past = [0, 0, 0];
+const bar = 0.02;
+async function overhear(yes) {
+  if (!yes) { const old = over; over = []; for (const r of old) { r.onresult = r.onend = null; try { r.abort(); } catch (e) {} } return; }
+  if (over.length || !on) return;
+  over = [null];
+  try { raw = raw || await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true } }); }
+  catch (e) { over = []; return; }
+  if (!over.length || !on) { over = []; return; }  // the reply ended meanwhile
+  over = langs.map(lang => {
+    const r = new SR(); r.lang = lang; r.continuous = true; r.interimResults = true;
+    const go = () => { try { r.start(raw.getAudioTracks()[0].clone()); } catch (e) { over = over.filter(x => x !== r); } };
+    r.onresult = e => post("partial-raw", [...e.results].map(x => x[0].transcript).join(" "));
+    r.onend = () => { if (over.includes(r)) setTimeout(go, 60); };
+    go(); return r;
+  });
+}
+
+let sounds = [], player = null, out = null, round = 0;
+async function next() {
+  if (player) return;
+  if (!sounds.length) { overhear(false); began = 0; post("played", ""); return; }
+  const mine = round, id = sounds.shift();
+  player = {};
+  try {
+    out = out || new AudioContext();
+    await out.resume();
+    const data = await (await fetch(`/sound/${id}?t=${t}`)).arrayBuffer();
+    if (!data.byteLength) { player = null; next(); return; }  // a marker for the end of a reply
+    const buffer = await out.decodeAudioData(data);
+    if (mine !== round) return;  // hushed meanwhile
+    const source = out.createBufferSource();
+    source.buffer = buffer; source.connect(out.destination);
+    source.onended = () => { if (player === source) { player = null; next(); } };
+    player = source; source.start(); began = began || performance.now(); overhear(true);
+  } catch (err) { if (mine === round) { player = null; post("sound-error", String(err)); next(); } }
+}
+function hush() { overhear(false); held = 0; began = 0; round++; sounds = []; const p = player; player = null; if (p && p.stop) { p.onended = null; p.stop(); } }
+
+new EventSource("/orders?t=" + t).onmessage = e => {
+  const o = JSON.parse(e.data);
+  if (o.play) { sounds.push(o.play); next(); return; }
+  if (o.hush) { hush(); return; }
+  if (o.drop) { for (const e of ears) e.sent = e.words.length; pending = false; return; }
+  if (String(o.langs) !== String(langs)) { langs = o.langs; if (on && o.on && stream) listen(); }
+  if (o.on && !on) start(); else if (!o.on && on) stop();
+};
+</script></body></html>

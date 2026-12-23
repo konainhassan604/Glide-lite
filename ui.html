@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Glide</title>
+<style>
+  :root { --bg: #171a18; --panel: #212623; --ink: #eef1ed; --soft: #a5afa7; --line: #343b36; --go: #5fc493;
+          --go-ink: #0c1a13; --stop: #f0826d; --mine: #2c3830; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; overflow: hidden; }
+  body { display: flex; flex-direction: column; background: var(--bg); color: var(--ink);
+         font: 15px/1.5 "Segoe UI Variable Text", "Segoe UI", "Nirmala UI", sans-serif; }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; background: none; border: 0; }
+  :focus-visible { outline: 2px solid var(--go); outline-offset: -2px; }
+  [hidden] { display: none !important; }
+
+  #bar { flex: 0 0 60px; display: flex; align-items: center; gap: 10px; padding: 0 10px 0 0; }
+  #grip { flex: none; align-self: stretch; width: 22px; cursor: grab; opacity: .55;
+          background: radial-gradient(circle, var(--soft) 1.2px, transparent 1.7px) center / 6px 7px;
+          -webkit-mask: linear-gradient(#000 0 0) center / 12px 21px no-repeat; }
+  #grip:hover { opacity: 1; }
+  #talk { flex: none; display: flex; align-items: center; justify-content: center; gap: 7px; min-width: 104px; height: 40px;
+          padding: 0 14px 0 11px; border-radius: 20px; background: var(--go); color: var(--go-ink); font-weight: 600;
+          position: relative; overflow: hidden; transition: background 150ms, transform 80ms; }
+  #talk:hover:enabled { filter: brightness(1.07); }
+  #talk:active:enabled { transform: scale(.97); }
+  #talk.on { background: var(--mine); color: var(--go); box-shadow: inset 0 0 0 1.5px var(--go); }
+  #talk i { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: var(--go);
+            transform: scaleX(var(--level, 0)); transition: transform 120ms linear; }
+  #talk:disabled { opacity: .55; cursor: default; }
+  svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  #line { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; white-space: nowrap; overflow: hidden;
+          text-overflow: ellipsis; color: var(--soft); cursor: grab; user-select: none; }
+  #line.strong { color: var(--ink); }
+  #line.bad { color: var(--stop); }
+  .small { flex: none; height: 36px; padding: 0 11px; border-radius: 8px; font-size: 13.5px; }
+  .small:hover { background: var(--line); }
+  #toggle { width: 36px; padding: 0; display: grid; place-items: center; color: var(--soft); }
+  #toggle svg { transition: transform 160ms; }
+  #toggle[aria-expanded=true] svg { transform: rotate(180deg); }
+  #stop { background: var(--stop); color: #23100c; font-weight: 600; }
+
+  #tabs { flex: none; display: flex; align-items: center; gap: 4px; padding: 6px 12px; border-top: 1px solid var(--line); }
+  #tabs span { flex: 1; }
+  #tabs [role=tab] { padding: 6px 14px; border-radius: 8px; color: var(--soft); font-weight: 600; font-size: 14px; }
+  #tabs [role=tab]:hover { color: var(--ink); }
+  #tabs [role=tab][aria-selected=true] { background: var(--panel); color: var(--ink); }
+  #tabs .second { font-size: 13.5px; padding: 5px 11px; }
+  #more { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  #chat:empty::before { content: "What you say and what it does will show here. You can also type a request below."; color: var(--soft); font-size: 13.5px; }
+  #chat { flex: 1; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 9px; }
+  #chat p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+  #chat .me { align-self: flex-end; max-width: 85%; background: var(--mine); padding: 7px 12px; border-radius: 12px 12px 3px 12px; }
+  #chat .note { color: var(--soft); font-size: 13.5px; }
+  #chat .bad { color: var(--stop); }
+  #history { flex: 1; overflow-y: auto; padding: 10px 14px; }
+  #history-list p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+  #history-list h3 { font-size: 12.5px; color: var(--soft); font-weight: 600; margin: 14px 0 6px; }
+  #history-list .item { padding: 8px 10px; border-radius: 10px; background: var(--panel); margin: 0 0 6px; }
+  #history-list .asked { color: var(--ink); }
+  #history-list .answer { color: var(--soft); font-size: 13.5px; margin-top: 3px; }
+  #history-list small { color: var(--soft); font-size: 12px; }
+  #history-list .acts { display: flex; gap: 4px; margin-top: 6px; align-items: center; }
+  #history-list .acts button { font-size: 12.5px; padding: 3px 10px; border-radius: 12px; color: var(--soft); box-shadow: inset 0 0 0 1px var(--line); }
+  #history-list .acts button:hover { color: var(--ink); background: var(--line); }
+  #history-list .acts span { flex: 1; }
+  #history-find { flex: 1; min-width: 0; padding: 6px 12px; border: 1px solid var(--line); border-radius: 16px; background: #0f1210; }
+  .routine { border: 1px solid rgba(255, 255, 255, .08); border-radius: 10px; padding: 8px 10px; margin: 8px 0; }
+  #settings .routine input, #settings .routine textarea { width: 100%; height: auto; flex: initial; accent-color: auto; box-sizing: border-box; margin: 4px 0; padding: 6px 9px; font: inherit;
+    background: rgba(255, 255, 255, .04); color: inherit; border: 1px solid rgba(255, 255, 255, .12); border-radius: 8px; }
+  .routine textarea { min-height: 64px; resize: vertical; }
+  form { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); }
+  form input { flex: 1; min-width: 0; padding: 8px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+  .action { border-radius: 8px; background: var(--go); color: var(--go-ink); padding: 8px 14px; font-weight: 600; }
+  .second { border-radius: 8px; padding: 7px 13px; border: 1px solid var(--line); }
+  .second:hover { background: var(--line); }
+
+  #settings, #card { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 12px 16px; }
+  #card { border-top: 1px solid var(--line); padding: 4px 16px 18px; }
+  h2 { font-size: 15px; margin: 16px 0 3px; }
+  .group { background: var(--panel); border-radius: 10px; padding: 12px 14px; margin: 0 0 8px; }
+  .group h2 { margin: 0 0 6px; font-size: 14px; }
+  .group > :last-child { margin-bottom: 0; }
+  .group select, .group input[type=text] { background: var(--bg) !important; }
+  ::-webkit-scrollbar { width: 10px; } ::-webkit-scrollbar-thumb { background: var(--line); border-radius: 5px; border: 2px solid var(--bg); }
+  #settings p, #card p { margin: 0 0 8px; color: var(--soft); font-size: 13.5px; }
+  #settings label { display: flex; align-items: center; gap: 9px; padding: 4px 0; }
+  #settings input[type=text] { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+  #settings input { accent-color: var(--go); width: 17px; height: 17px; margin: 0; flex: none; }
+  select { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; }
+  #langs { display: grid; grid-template-columns: 1fr 1fr; column-gap: 12px; font-size: 14px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
+  :root { --bg: #131614; --panel: #1c211e; --ink: #f2f5f1; --soft: #9aa69d; --line: #2c332e; --go: #6fd7a3; --go-ink: #06140d;
+          --stop: #ff8a73; --mine: #1f2b25; }
+  body { background: linear-gradient(180deg, #1b201d 0, #131614 60px); font-feature-settings: "ss03", "cv11";
+         box-shadow: inset 0 1px 0 rgba(255, 255, 255, .07), inset 0 0 0 1px rgba(255, 255, 255, .035); }
+  #bar { gap: 12px; }
+  #talk { background: linear-gradient(180deg, #86e5b6, #5bc892); box-shadow: 0 1px 0 rgba(255, 255, 255, .35) inset, 0 6px 16px -6px rgba(95, 196, 147, .55);
+          letter-spacing: .1px; }
+  #talk.on { background: var(--mine); box-shadow: inset 0 0 0 1.5px var(--go), 0 0 0 calc(var(--level, 0) * 7px) rgba(111, 215, 163, .16);
+             transition: box-shadow 120ms linear, background 150ms; }
+  #talk.on i { display: none; }
+  #talk.on svg { animation: breathe 2.4s ease-in-out infinite; }
+  @keyframes breathe { 50% { opacity: .55; } }
+  #line { font-size: 14.5px; letter-spacing: .1px; }
+  #line.strong { font-weight: 500; }
+  .small { border-radius: 18px; padding: 0 13px; font-weight: 600; transition: background 120ms; }
+  #stop { background: linear-gradient(180deg, #ff9d88, #f27a63); box-shadow: 0 6px 14px -6px rgba(240, 130, 109, .6); }
+  #mic-off { color: var(--soft); box-shadow: inset 0 0 0 1px var(--line); }
+  #mic-off:hover { color: var(--ink); }
+  #toggle { border-radius: 50%; }
+  #tabs { padding: 8px 12px 6px; border-top-color: rgba(255, 255, 255, .06); }
+  #tabs [role=tab] { border-radius: 16px; transition: background 140ms, color 140ms; }
+  #tabs [role=tab][aria-selected=true] { background: #262d29; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06); }
+  #more, #settings, #card { animation: rise 180ms ease-out; }
+  @keyframes rise { from { opacity: 0; transform: translateY(-4px); } }
+  #chat { gap: 10px; padding: 10px 14px 14px; }
+  #chat .me { background: linear-gradient(180deg, #2a3a31, #233029); border-radius: 14px 14px 4px 14px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05); }
+  #chat .say { max-width: 92%; padding-left: 11px; border-left: 2px solid var(--go); }
+  form { padding: 10px 12px 12px; border-top-color: rgba(255, 255, 255, .06); }
+  form input { border-radius: 18px; padding: 9px 14px; background: #0f1210; border-color: var(--line); transition: border-color 120ms, box-shadow 120ms; }
+  form input:focus { outline: none; border-color: var(--go); box-shadow: 0 0 0 3px rgba(111, 215, 163, .15); }
+  .action { border-radius: 18px; padding: 8px 16px; background: linear-gradient(180deg, #86e5b6, #5bc892); }
+  .second { border-radius: 16px; transition: background 120ms, border-color 120ms; }
+  .group { border-radius: 14px; padding: 13px 15px; background: linear-gradient(180deg, #1f2521, #1a1f1c); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .045); }
+  .group h2 { font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif; font-size: 14.5px; letter-spacing: .1px; }
+  #settings label { padding: 5px 0; cursor: pointer; }
+  #settings input[type=checkbox] { appearance: none; width: 34px; height: 20px; border-radius: 10px; background: #343c37; position: relative;
+                                   transition: background 140ms; cursor: pointer; }
+  #settings input[type=checkbox]::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%;
+                                          background: #cfd6d0; transition: transform 140ms, background 140ms; }
+  #settings input[type=checkbox]:checked { background: var(--go); }
+  #settings input[type=checkbox]:checked::after { transform: translateX(14px); background: #08170f; }
+  #settings input[type=radio] { appearance: none; width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px #4a544d; cursor: pointer;
+                                transition: box-shadow 120ms; }
+  #settings input[type=radio]:checked { box-shadow: inset 0 0 0 5.5px var(--go); }
+  #settings input:disabled { opacity: .4; cursor: default; }
+  #langs label { padding: 4px 0; }
+  select { border-radius: 10px; padding: 7px 10px; }
+  :root { --bg: #0c0e0d; --panel: #171b19; --line: #272d29; }
+  body { background: #0c0e0d; font-size: 14px; }
+  #bar { flex-basis: 46px; gap: 9px; padding-right: 7px; background: linear-gradient(180deg, #151917, #0c0e0d); }
+  #grip { width: 16px; background-size: 5px 6px; -webkit-mask-size: 10px 18px; }
+  #talk { min-width: 0; height: 32px; padding: 0 14px 0 10px; border-radius: 16px; gap: 6px; font-size: 13.5px; }
+  #talk svg { width: 16px; height: 16px; }
+  #line { font-size: 13.5px; }
+  .small { height: 30px; padding: 0 11px; border-radius: 15px; font-size: 13px; }
+  #toggle { width: 30px; }
+  #toggle svg { width: 16px; height: 16px; }
+  .group, #tabs [role=tab][aria-selected=true] { background: #171b19; }
+  form input { background: #070807; }
+  body.tucked::after { content: ""; position: fixed; z-index: 9; background: #3a433d; border-radius: 3px; }
+  body.tucked.listening::after { background: var(--go); box-shadow: 0 0 10px var(--go); }
+  body[data-edge=top]::after { left: 30%; right: 30%; bottom: 1px; height: 4px; }
+  body[data-edge=bottom]::after { left: 30%; right: 30%; top: 1px; height: 4px; }
+  body[data-edge=left]::after { top: 8px; bottom: 8px; right: 1px; width: 4px; }
+  body[data-edge=right]::after { top: 8px; bottom: 8px; left: 1px; width: 4px; }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div id="bar">
+  <div id="grip" title="Drag to move"></div>
+  <button id="talk" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg><span id="talk-text">Talk</span><i></i></button>
+  <div id="line" role="status" aria-live="polite" dir="auto" title="Drag to move">Starting…</div>
+  <button class="small" id="mic-off" hidden>Mic off</button>
+  <button class="small" id="stop" hidden>Stop</button>
+  <button class="small" id="toggle" aria-expanded="false" aria-label="Chat and settings" title="Chat and settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg></button>
+</div>
+
+<div id="tabs" role="tablist" hidden>
+  <button id="tab-chat" role="tab">Chat</button>
+  <button id="tab-settings" role="tab">Settings</button>
+  <span></span>
+  <button class="second" id="new">New chat</button>
+</div>
+
+<section id="more" hidden>
+  <div id="chat"></div>
+  <form id="form">
+    <input id="text" dir="auto" autocomplete="off" placeholder="Type a request" aria-label="Type a request">
+    <button class="action">Send</button>
+  </form>
+</section>
+
+<section id="history" hidden aria-label="History">
+  <div class="row"><input id="history-find" type="search" dir="auto" placeholder="Search history" aria-label="Search history"><button class="second" id="clear-history">Clear history</button></div>
+  <div id="history-list"></div>
+</section>
+
+<section id="card" hidden></section>
+
+<section id="settings" hidden aria-label="Settings">
+  <div class="group">
+  <h2>Language you are talking in now</h2>
+  <p>One language hears best, and English words inside it are fine.</p>
+  <select id="talk-language" aria-label="Language you are talking in now"></select>
+  </div>
+  <div class="group">
+  <h2>How it hears you</h2>
+  <label><input type="radio" name="hearing" value="live"><span>Live: fast, shows words as you speak. Your voice goes to Google through Chrome.</span></label>
+  <label><input type="radio" name="hearing" value="private"><span>Private: slower, stays on this PC. 480 MB download.</span></label>
+  <label><input type="checkbox" id="duck"><span>Turn other sounds down while the microphone is on</span></label>
+  </div>
+  <div class="group">
+  <h2>Replies</h2>
+  <label><input type="checkbox" id="speak"><span>Read replies aloud</span></label>
+  </div>
+  <div class="group lite">
+  <h2>Asking first</h2>
+  <label><input type="checkbox" id="all"><span>Do everything without asking me</span></label>
+  <p>Installing or running programs still asks. Passwords, card numbers and one-time codes are never typed, and terminals stay off limits.</p>
+  <label><input type="checkbox" id="money"><span>Also pay and delete without asking</span></label>
+  <p>Leave this off unless you are sure: a misleading web page or message could then make it pay for or delete something.</p>
+  <div id="lite-permits"></div>
+  </div>
+  <div class="group">
+  <h2>Claude account</h2>
+  <p id="who">Checking…</p>
+  <div class="row">
+    <button class="second" id="switch">Use a different account</button>
+    <button class="second" id="pc-account" hidden>Use this PC's account</button>
+  </div>
+  <p>A different account is used only in Glide. Claude Code on this PC stays signed in as it is.</p>
+  </div>
+  <div class="group">
+  <h2>Claude model</h2>
+  <label><input type="radio" name="cm" value="haiku"><span>Haiku, fastest</span></label>
+  <label><input type="radio" name="cm" value="sonnet"><span>Sonnet, better at longer jobs</span></label>
+  <label><input type="radio" name="cm" value="opus"><span>Opus, for hard jobs</span></label>
+  <label><input type="radio" name="cm" value="fable"><span>Fable, the strongest; uses your limit fastest</span></label>
+  </div>
+  <div class="group">
+  <h2>Starting and updates</h2>
+  <label><input type="checkbox" id="startup"><span>Start when Windows starts</span></label>
+  <label><input type="checkbox" id="updates"><span>Check for updates once a day</span></label>
+  <p id="version"></p>
+  <div class="row"><button class="second" id="guide">Show the short guide</button><button class="second" id="report">Make a problem report</button></div>
+  <p id="report-note"></p>
+  </div>
+  <div class="row"><button class="second" id="quit">Quit Glide</button></div>
+</section>
+
+<script>
+const $ = id => document.getElementById(id) || document.createElement("input"), api = () => pywebview.api;
+let lite = false, app = "Glide", s = {}, names = {}, connected = false, talking = false, working = false, voice = "", percent = 0, view = "", utter = null, permitNames = {};
+
+function say(text, style = "") { $("line").textContent = text; $("line").className = style; }
+function show(name) {
+  view = name;
+  for (const id of ["more", "card", "settings", "history"]) $(id).hidden = id !== name;
+  $("tabs").hidden = !["more", "settings", "history"].includes(name); $("new").hidden = name !== "more";
+  $("tab-chat").setAttribute("aria-selected", name === "more"); $("tab-settings").setAttribute("aria-selected", name === "settings");
+  $("tab-history").setAttribute("aria-selected", name === "history");
+  $("toggle").setAttribute("aria-expanded", !!name);
+  api().size(!!name);
+  if (name === "more") $("chat").scrollTop = $("chat").scrollHeight;
+}
+function add(kind, text) {
+  const p = document.createElement("p"); p.className = kind; p.dir = "auto"; p.textContent = text;
+  $("chat").append(p); while ($("chat").children.length > 200) $("chat").firstChild.remove();
+  $("chat").scrollTop = $("chat").scrollHeight;
+}
+function idleLine() {
+  if (!connected) return;
+  if (s.hearing === "private" && voice === "downloading") return say(`Getting private voice, ${percent}%. You can type now.`);
+  if (s.hearing === "private" && voice === "loading") return say("Getting private voice ready…");
+  say(talking ? s.wake ? `Say "${s.name}", then your request.` : "Listening. Just speak." : s.practice ? "Practice mode. Press Talk." : lite ? "Press Start, then just speak." : "Press Talk, then just keep talking.");
+}
+function draw() {
+  $("talk").disabled = !connected || (s.hearing === "private" && !!voice && voice !== "ready");
+  $("talk").classList.toggle("on", talking); document.body.classList.toggle("listening", talking); $("talk-text").textContent = lite ? (talking ? "Stop" : "Start") : talking ? "Listening" : "Talk";
+  if (!talking) $("talk").style.setProperty("--level", 0);
+  $("stop").hidden = !working || lite; $("mic-off").hidden = !talking || working || lite;
+}
+function card(title, text, buttons) {
+  const c = $("card"), h = document.createElement("h2"), p = document.createElement("p"), r = document.createElement("div");
+  h.textContent = title; p.textContent = text; r.className = "row"; c.replaceChildren(h, p, r);
+  for (const [label, fn] of buttons) {
+    const b = document.createElement("button"); b.className = r.children.length ? "second" : "action";
+    b.textContent = label; b.onclick = fn; r.append(b);
+  }
+  show("card");
+}
+function chooseHearing() {
+  const pick = v => { save({ hearing: v }); document.querySelector(`[name=hearing][value=${v}]`).checked = true;
+    show(""); idleLine(); if (v === "live") api().talk(); };
+  card("How should Glide hear you?", "Live is fast and shows your words as you speak, but your voice goes to Google's speech service through Chrome while Talk is on. Chrome will ask to use the microphone once. Private stays on this PC, but is slower and needs a 480 MB download.",
+    [["Live, fast", () => pick("live")], ["Private", () => pick("private")]]);
+}
+function setup(v) {
+  connected = false; say(v === "install" ? "Claude Code is needed" : "Sign in to Claude");
+  if (v === "install") return card("Install Claude Code", "Glide uses Claude Code, a free program from Anthropic. Install it, then press Check again.",
+    [["Get Claude Code", () => api().get_claude()], ["Check again", () => api().recheck()]]);
+  const b = [["Sign in", () => api().login()], ["Check again", () => api().recheck()]];
+  if (s.own_account) b.push(["Use this PC's account", pcAccount]);
+  card("Sign in to Claude", "Use your own Claude account. A Pro or Max plan is enough.", b);
+}
+function pcAccount() { s.own_account = false; api().use_pc_account(); }
+
+const on = {
+  connected() { connected = true; if (view === "card") show(""); idleLine(); if (!s.guided) guide(0); },
+  setup,
+  choose: chooseHearing,
+  talking(v) { talking = v; idleLine(); },
+  voice(v) { voice = v; if (!working) idleLine(); },
+  download(v) { voice = "downloading"; percent = Math.floor(100 * v[0] / v[1]); if (!working) idleLine(); },
+  hearing(v) { v ? say(v, "strong") : idleLine(); },
+  user(v) { add("me", v); say(v, "strong"); working = true; },
+  step(v) { working = true; say(v + "…"); },
+  heard() { working = false; idleLine(); },
+  say(v) { add("say", v); say(v, "strong"); },
+  error(v) { add("bad", v); say(v, "bad"); },
+  note(v) { add("note", v); },
+  stopped() { working = false; say("Stopped."); },
+  done() { working = false; if ($("line").textContent.endsWith("…")) say("Done.", "strong"); },
+  account(v) { $("who").textContent = v.email ? `Signed in as ${v.email}${v.plan ? ` (${v.plan})` : ""}` : "Not signed in"; $("pc-account").hidden = !v.own; },
+  level(v) { $("talk").style.setProperty("--level", v); },
+  speak(v) { if (s.speak) speak(v); },
+  called() { say("Yes? Say your request.", "strong"); },
+  hint(v) { const l = $("line"); if (!working && (!l.classList.contains("strong") || l.textContent === "Done.")) say(v); },
+  badname(v) { s.name = v; $("name").value = v; $("name-note").textContent = "That name is too short to recognise. Try one with two syllables, such as Noor or Sara."; },
+  hush() { speechSynthesis.cancel(); },
+  remind(v) { add("say", v); say(v, "strong"); },
+  update(v) { card(`${app} ${v} is ready`, `A newer ${app} is on GitHub. It downloads, then the usual setup opens; choose Yes there.`,
+    [["Update now", () => { show(""); api().update_now(); }], ["Later", () => show("")]]); },
+  updating(v) { working = true; say(`Downloading the update, ${v}%…`); },
+};
+const GUIDE = [
+  ["Talk to it", () => `Press ${lite ? "Start" : "Talk"} once, then just speak, one request after another. For example: "open YouTube", "volume up" or "remind me in 10 minutes to drink water".`],
+  ["Stop it any time", () => `Say "stop", press Esc twice, or move the mouse. It asks you before it sends, deletes or pays for anything.`],
+  ["Chat and settings", () => `The arrow on the bar opens the chat, where you can also type, and the settings. When idle, the bar slides to the edge of the screen; move the mouse there to bring it back.`],
+];
+function guide(i) {
+  if (i >= GUIDE.length) { save({ guided: true }); show(""); return idleLine(); }
+  const [title, text] = GUIDE[i];
+  card(`${i + 1} of ${GUIDE.length}: ${title}`, text(), [[i < GUIDE.length - 1 ? "Next" : "Done", () => guide(i + 1)], ["Skip", () => guide(GUIDE.length)]]);
+}
+function drawRoutines() {
+  $("routines").replaceChildren(...(s.routines || []).map((r, i) => {
+    const d = document.createElement("div"), n = document.createElement("input"), t = document.createElement("textarea"), b = document.createElement("button");
+    d.className = "routine"; n.value = r.name; n.placeholder = "Its name, such as Morning"; n.setAttribute("aria-label", "Routine name");
+    t.value = r.steps.join("\n"); t.placeholder = "open Gmail\nopen WhatsApp"; t.setAttribute("aria-label", "Routine requests, one per line");
+    b.className = "second"; b.textContent = "Delete"; b.onclick = () => { s.routines.splice(i, 1); drawRoutines(); };
+    d.append(n, t, b); return d;
+  }));
+}
+function readRoutines() {
+  return [...$("routines").children].map(d => ({ name: d.querySelector("input").value.trim(), steps: d.querySelector("textarea").value.split("\n").map(x => x.trim()).filter(Boolean) }));
+}
+let historyItems = [];
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+function copy(text) {
+  const t = el("textarea"); t.value = text; document.body.append(t); t.select();
+  try { document.execCommand("copy"); } finally { t.remove(); }
+}
+function day(t) {
+  const d = t.slice(0, 10), now = new Date(), iso = x => new Date(x.getTime() - x.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  if (d === iso(now)) return "Today";
+  if (d === iso(new Date(now.getTime() - 86400000))) return "Yesterday";
+  return new Date(d + "T12:00").toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+}
+async function drawHistory() {
+  historyItems = await api().history();
+  showHistory();
+}
+function showHistory() {
+  const find = $("history-find").value.trim().toLowerCase();
+  const items = historyItems.filter(h => !find || `${h.asked} ${h.answer}`.toLowerCase().includes(find));
+  const list = [];
+  if (!items.length) list.push(el("p", "", !s.history ? "History is switched off in Settings." : find ? "Nothing matches." : "Nothing yet."));
+  let last = "";
+  for (const h of items) {
+    const d = day(h.t);
+    if (d !== last) { list.push(el("h3", "", d)); last = d; }
+    const box = el("div", "item"), asked = el("p", "asked", h.asked); asked.dir = "auto";
+    box.append(asked);
+    if (h.answer) { const a = el("p", "answer", h.answer); a.dir = "auto"; box.append(a); }
+    const acts = el("div", "acts"), again = el("button", "", "Do again"), cp = el("button", "", "Copy"), del = el("button", "", "Delete");
+    again.title = "Send this request again"; cp.title = "Copy the request and the answer";
+    again.onclick = () => { if (!connected) return; show("more"); api().again(h.asked); };
+    cp.onclick = () => { copy(h.answer ? `${h.asked}\n${h.answer}` : h.asked); cp.textContent = "Copied"; setTimeout(() => cp.textContent = "Copy", 1200); };
+    del.onclick = async () => { await api().forget_history(h.id); historyItems = historyItems.filter(x => x.id !== h.id); showHistory(); };
+    acts.append(el("small", "", h.t.slice(11)), el("span"), again, cp, del);
+    box.append(acts); list.push(box);
+  }
+  $("history-list").replaceChildren(...list);
+}
+on.edge = v => { s.edge = v; $("edge").value = v; };
+on.tucked = v => { document.body.classList.toggle("tucked", !!v); document.body.dataset.edge = v || ""; };
+function receive(kind, v) { on[kind](v); if (kind !== "level") draw(); }
+
+function speak(text) {
+  const code = /[\u0600-\u06ff]/.test(text) ? "ar" : /^[\x00-\x7f]*$/.test(text) ? "en" : s.talk_language || "en";
+  const v = speechSynthesis.getVoices().find(v => v.lang.toLowerCase().startsWith(code));
+  if (!v) return;
+  const u = utter = new SpeechSynthesisUtterance(text); u.voice = v; u.lang = v.lang;
+  let open = true; const end = () => { if (open) { open = false; api().speaking(false); } };
+  u.onend = u.onerror = end; speechSynthesis.cancel(); api().speaking(true); speechSynthesis.speak(u);
+}
+function save(change) { Object.assign(s, change); api().save(change); draw(); }
+function drawPermits(p) {
+  const less = document.querySelector(`[name=less][value="${p.less ? 1 : 0}"]`); if (less) less.checked = true;
+  $(lite ? "lite-permits" : "permits").replaceChildren(...p.rules.map(([kind, app]) => {
+    const r = document.createElement("div"), t = document.createElement("span"), b = document.createElement("button");
+    r.className = "row"; r.style.alignItems = "center"; t.textContent = `Always allowed: ${permitNames[kind]} in ${app}`;
+    b.className = "second"; b.textContent = "Ask again"; b.onclick = async () => drawPermits(await api().forget_permit(kind, app));
+    r.append(t, b); return r;
+  }));
+}
+function talkChoices() {
+  const list = s.languages.length ? s.languages : ["en"];
+  const other = list.find(x => x !== "en") || list[0], second = list.includes("en") && other !== "en" ? "en" : list.find(x => x !== other);
+  if (s.talk_language !== "auto" && !list.includes(s.talk_language)) s.talk_language = other;
+  const auto = list.length > 1 && !lite ? [new Option(`Auto: ${names[other]} or ${names[second]} (less accurate)`, "auto", false, s.talk_language === "auto")] : [];
+  $("talk-language").replaceChildren(...list.map(c => new Option(names[c], c, false, c === s.talk_language)), ...auto);
+}
+
+$("talk").onclick = () => { if (lite && talking) api().stop(); api().talk(); };
+const allow = async () => { let p; try { p = await api().allow_all($("all").checked, $("money").checked); } catch (e) { p = await api().get_permits(); }
+  $("all").checked = p.all; $("money").checked = p.money; $("money").disabled = !p.all; };
+$("all").onchange = $("money").onchange = allow;
+$("mic-off").onclick = () => { if (talking) api().talk(); };
+$("stop").onclick = () => api().stop();
+$("toggle").onclick = () => show(view ? "" : "more");
+$("form").onsubmit = e => { e.preventDefault(); const t = $("text").value.trim(); if (t && connected) { $("text").value = ""; api().send(t); } };
+$("new").onclick = () => { $("chat").replaceChildren(); working = false; api().new_chat(); idleLine(); draw(); };
+$("quit").onclick = () => api().quit();
+$("tab-chat").onclick = () => show("more");
+$("tab-settings").onclick = async () => { show("settings"); drawRoutines(); drawPermits(await api().get_permits()); };
+$("tab-history").onclick = () => { show("history"); drawHistory(); };
+let clearing = 0;  // two presses: no confirm() box, which would hold up everything the app tells the page
+$("clear-history").onclick = async () => {
+  const b = $("clear-history");
+  if (!clearing) { b.textContent = "Press again to delete all"; clearing = setTimeout(() => { clearing = 0; b.textContent = "Clear history"; }, 3000); return; }
+  clearTimeout(clearing); clearing = 0; b.textContent = "Clear history"; await api().clear_history(); drawHistory();
+};
+$("history-find").oninput = showHistory;
+$("add-routine").onclick = () => { s.routines = [...readRoutines(), { name: "", steps: [] }]; drawRoutines(); };
+$("save-routines").onclick = () => { const r = readRoutines().filter(x => x.name && x.steps.length); save({ routines: r }); drawRoutines();
+  $("routines-note").textContent = r.length ? `Saved. Say "${r[0].name}" to run it.` : "Saved."; };
+$("history-on").onchange = e => save({ history: e.target.checked });
+$("startup").onchange = e => save({ startup: e.target.checked });
+$("updates").onchange = e => save({ updates: e.target.checked });
+$("guide").onclick = () => guide(0);
+$("report").onclick = async () => { $("report-note").textContent = "Making the report…"; const p = await api().make_report();
+  $("report-note").textContent = `Saved in Downloads: ${p.split(/[\\/]/).pop()}. It has no conversations and no sign-in.`; };
+for (const id of ["grip", "line"]) $(id).onmousedown = e => { if (e.button === 0) { e.preventDefault(); api().drag(); } };
+for (const k of ["narrate", "duck", "wake", "tuck"]) $(k).onchange = e => { save({ [k]: e.target.checked }); idleLine(); };
+$("save-name").onclick = () => { const n = $("name").value.trim(); if (!n) return; $("name-note").textContent = `Saved. Say "${n}" before a request.`; save({ name: n }); idleLine(); };
+$("edge").onchange = e => save({ edge: e.target.value, x: null, y: null });
+$("speak").onchange = e => save({ speak: e.target.checked });
+$("roman").onchange = e => save({ roman: e.target.checked });
+$("practice").onchange = e => { save({ practice: e.target.checked }); idleLine(); };
+$("talk-language").onchange = e => save({ talk_language: e.target.value });
+$("switch").onclick = () => { s.own_account = true; api().switch_account(); say("Sign in with the other account in your browser"); };
+$("pc-account").onclick = pcAccount;
+document.querySelectorAll("[name=hearing]").forEach(r => r.onchange = () => { save({ hearing: r.value }); idleLine(); });
+document.querySelectorAll("[name=voice]").forEach(r => r.onchange = () => save({ voice: r.value }));
+document.querySelectorAll("[name=less]").forEach(r => r.onchange = () => api().allow_less(r.value === "1"));
+document.querySelectorAll("[name=cm]").forEach(r => r.onchange = () => save({ model: r.value }));
+
+addEventListener("pywebviewready", async () => {
+  const r = await api().ready(); lite = r.lite; app = r.app; document.body.classList.toggle("lite", lite); document.title = app;
+  $("quit").textContent = "Quit " + app; $("all").checked = r.permits.all; $("money").checked = r.permits.money; $("money").disabled = !r.permits.all;
+  s = r.settings; names = r.languages; permitNames = r.permit_names; drawPermits(r.permits);
+  for (const [code, name] of Object.entries(names)) {
+    const l = document.createElement("label"), c = document.createElement("input"), t = document.createElement("span");
+    c.type = "checkbox"; c.value = code; c.checked = s.languages.includes(code); t.textContent = name;
+    c.onchange = () => { s.languages = [...$("langs").querySelectorAll("input:checked")].map(x => x.value); talkChoices();
+      save({ languages: s.languages, talk_language: s.talk_language }); };
+    l.append(c, t); $("langs").append(l);
+  }
+  talkChoices();
+  for (const k of ["speak", "roman", "practice", "narrate", "duck", "wake", "tuck", "startup", "updates"]) $(k).checked = s[k];
+  $("history-on").checked = s.history; $("version").textContent = `${app} ${r.version}`;
+  $("name").value = s.name; $("edge").value = s.edge;
+  const h = document.querySelector(`[name=hearing][value="${s.hearing}"]`); if (h) h.checked = true;
+  if (!r.chrome) { const x = document.querySelector("[name=hearing][value=live]"); x.disabled = true; x.nextSibling.textContent = "Live: needs Google Chrome on this PC."; }
+  document.querySelector(`[name=cm][value=${s.model}]`).checked = true;
+  const vo = document.querySelector(`[name=voice][value=${s.voice}]`); if (vo) vo.checked = true;
+  draw();
+});
+</script>
+</body>
+</html>
